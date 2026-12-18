@@ -1,0 +1,88 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'نام دلخواه نسخه (اختیاری - خالی بگذارید تا خودکار شماره‌گذاری شود)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set Version Name
+        id: version
+        run: |
+          if [ -n "${{ inputs.tag_name }}" ]; then
+            echo "TAG=${{ inputs.tag_name }}" >> $GITHUB_OUTPUT
+          else
+            echo "TAG=v2.0.${{ github.run_number }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Prepare web files
+        run: |
+          mkdir -p www
+          if [ -f "riazi3-interactive.html" ]; then
+            cp riazi3-interactive.html www/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            echo "فایل HTML پیدا نشد!"
+            exit 1
+          fi
+
+      - name: Initialize Capacitor and Android project
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "ریاضی سوم دبستان" "ir.fajrak.riazi3" --web-dir www
+          npx cap add android
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Prepare Named APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk "dist/Riazi3-Mahdi-Fajrak-${{ steps.version.outputs.TAG }}.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Riazi3-Mahdi-Fajrak-APK
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.TAG }}
+          name: "ریاضی سوم دبستان (${{ steps.version.outputs.TAG }})"
+          files: dist/*.apk
+          make_latest: 'true'
+          generate_release_notes: true
